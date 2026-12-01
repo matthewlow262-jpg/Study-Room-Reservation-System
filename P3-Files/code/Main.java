@@ -1,4 +1,4 @@
-
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -19,7 +19,7 @@ public class Main {
     private static final String MANAGER_PASSWORD = "Password456";
 
     private static final ReservationManager reservationManager =
-            new ReservationManager();
+            new ReservationManager(Paths.get("data.txt"));
 
     private static final DateTimeFormatter DATE_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -34,6 +34,17 @@ public class Main {
         }
     }
 
+    private static class InputEnded extends RuntimeException {
+    }
+
+    private static String ask(Scanner scanner, String prompt) {
+        System.out.print(prompt);
+        if (!scanner.hasNextLine()) {
+            throw new InputEnded();
+        }
+        return scanner.nextLine();
+    }
+
     public static void main(String[] args) {
         Scanner scanner = new Scanner(System.in);
 
@@ -41,23 +52,20 @@ public class Main {
         System.out.println("   STUDY ROOM RESERVATION SYSTEM");
         System.out.println("=====================================");
 
-        while (true) {
-            User user = login(scanner);
+        try {
+            while (true) {
+                User user = login(scanner);
 
-            if (user == null) {
-                System.out.println("No input received. Exiting.");
-                break;
+                if (user.role == Role.STUDENT) {
+                    System.out.println("\nLogin successful! Welcome, student.");
+                    studentMenu(scanner, user.email);
+                } else {
+                    System.out.println("\nLogin successful! Welcome, manager.");
+                    managerMenu(scanner);
+                }
             }
-
-            if (user.role == Role.STUDENT) {
-                System.out.println("\nLogin successful! Welcome, student.");
-                studentMenu(scanner, user.email);
-            } else {
-                System.out.println("\nLogin successful! Welcome, manager.");
-                showManagerMenu();
-                System.out.println("Manager functions are not connected yet.");
-                break;
-            }
+        } catch (InputEnded e) {
+            System.out.println("\nNo more input. Exiting.");
         }
 
         scanner.close();
@@ -88,13 +96,8 @@ public class Main {
 
     private static User login(Scanner scanner) {
         while (true) {
-            System.out.print("Enter your UTD email: ");
-            if (!scanner.hasNextLine()) return null;
-            String email = scanner.nextLine().trim();
-
-            System.out.print("Enter your password: ");
-            if (!scanner.hasNextLine()) return null;
-            String password = scanner.nextLine();
+            String email = ask(scanner, "Enter your UTD email: ").trim();
+            String password = ask(scanner, "Enter your password: ");
 
             Role role = authenticate(email, password);
 
@@ -128,6 +131,19 @@ public class Main {
         return " ".repeat(pad) + text;
     }
 
+    private static void printRooms() {
+        System.out.println("\nROOMS");
+        System.out.println("-------------------------");
+        for (ReservationManager.Room room : reservationManager.getRooms()) {
+            System.out.println("  " + room);
+        }
+    }
+
+    private static LocalDateTime askDateTime(Scanner scanner, String label) {
+        return LocalDateTime.parse(
+                ask(scanner, label + " (yyyy-MM-dd HH:mm): ").trim(), DATE_FORMAT);
+    }
+
     private static void studentMenu(Scanner scanner, String email) {
         while (true) {
             showMenu("STUDENT MENU", new String[] {
@@ -137,10 +153,7 @@ public class Main {
                 "Cancel a reservation"
             });
 
-            System.out.print("Choose an option: ");
-            if (!scanner.hasNextLine()) return;
-
-            String choice = scanner.nextLine().trim();
+            String choice = ask(scanner, "Choose an option: ").trim();
 
             switch (choice) {
                 case "1":
@@ -156,7 +169,7 @@ public class Main {
                     cancelReservation(scanner, email);
                     break;
                 case "0":
-                    System.out.println("Logged out.");
+                    System.out.println("Logged out.\n");
                     return;
                 default:
                     System.out.println("Invalid option. Try again.");
@@ -166,27 +179,36 @@ public class Main {
 
     private static void searchAvailableRooms(Scanner scanner) {
         try {
-            System.out.print("Start (yyyy-MM-dd HH:mm): ");
-            LocalDateTime start = LocalDateTime.parse(
-                    scanner.nextLine().trim(), DATE_FORMAT);
+            LocalDateTime start = askDateTime(scanner, "Start");
+            LocalDateTime end = askDateTime(scanner, "End");
 
-            System.out.print("End (yyyy-MM-dd HH:mm): ");
-            LocalDateTime end = LocalDateTime.parse(
-                    scanner.nextLine().trim(), DATE_FORMAT);
+            String capacityText = ask(scanner,
+                    "Minimum capacity (press Enter for any): ").trim();
+            int minCapacity = capacityText.isEmpty() ? 0 : Integer.parseInt(capacityText);
 
             System.out.println("\nROOM AVAILABILITY");
             System.out.println("-------------------------");
 
-            for (int roomId = 1; roomId <= 6; roomId++) {
+            int shown = 0;
+            for (ReservationManager.Room room : reservationManager.getRooms()) {
+                if (room.capacity < minCapacity) {
+                    continue;
+                }
                 boolean available =
-                        reservationManager.isRoomAvailable(roomId, start, end);
+                        reservationManager.isRoomAvailable(room.id, start, end);
 
-                System.out.println("Room " + roomId + ": "
+                System.out.println(room.name + " (ID " + room.id + ", seats "
+                        + room.capacity + "): "
                         + (available ? "AVAILABLE" : "RESERVED"));
+                shown++;
             }
 
-        } catch (DateTimeParseException e) {
-            System.out.println("Invalid date format.");
+            if (shown == 0) {
+                System.out.println("No rooms match that capacity.");
+            }
+
+        } catch (NumberFormatException | DateTimeParseException e) {
+            System.out.println("Invalid input format.");
         } catch (IllegalArgumentException e) {
             System.out.println("Invalid search: " + e.getMessage());
         }
@@ -194,16 +216,11 @@ public class Main {
 
     private static void reserveRoom(Scanner scanner, String email) {
         try {
-            System.out.print("Enter room ID (1-6): ");
-            int roomId = Integer.parseInt(scanner.nextLine().trim());
+            printRooms();
+            int roomId = Integer.parseInt(ask(scanner, "\nEnter room ID: ").trim());
 
-            System.out.print("Start (yyyy-MM-dd HH:mm): ");
-            LocalDateTime start = LocalDateTime.parse(
-                    scanner.nextLine().trim(), DATE_FORMAT);
-
-            System.out.print("End (yyyy-MM-dd HH:mm): ");
-            LocalDateTime end = LocalDateTime.parse(
-                    scanner.nextLine().trim(), DATE_FORMAT);
+            LocalDateTime start = askDateTime(scanner, "Start");
+            LocalDateTime end = askDateTime(scanner, "End");
 
             ReservationManager.Reservation reservation =
                     reservationManager.reserve(email, roomId, start, end);
@@ -235,18 +252,130 @@ public class Main {
 
     private static void cancelReservation(Scanner scanner, String email) {
         try {
-            System.out.print("Enter reservation ID to cancel: ");
-            int id = Integer.parseInt(scanner.nextLine().trim());
+            int id = Integer.parseInt(
+                    ask(scanner, "Enter reservation ID to cancel: ").trim());
 
             if (reservationManager.cancel(id, email)) {
                 System.out.println("Reservation cancelled successfully.");
             } else {
                 System.out.println(
-                        "Reservation not found or you do not own it.");
+                        "Reservation not found, already cancelled, or you do not own it.");
             }
 
         } catch (NumberFormatException e) {
             System.out.println("Invalid reservation ID.");
+        }
+    }
+
+    private static void managerMenu(Scanner scanner) {
+        while (true) {
+            showManagerMenu();
+
+            String choice = ask(scanner, "Choose an option: ").trim();
+
+            switch (choice) {
+                case "1":
+                    addRoom(scanner);
+                    break;
+                case "2":
+                    editRoom(scanner);
+                    break;
+                case "3":
+                    removeRoom(scanner);
+                    break;
+                case "4":
+                    viewAllReservations();
+                    break;
+                case "5":
+                    System.out.println();
+                    System.out.print(reservationManager.usageReport());
+                    break;
+                case "0":
+                    System.out.println("Logged out.\n");
+                    return;
+                default:
+                    System.out.println("Invalid option. Try again.");
+            }
+        }
+    }
+
+    private static void addRoom(Scanner scanner) {
+        try {
+            String name = ask(scanner, "Room name: ").trim();
+            int capacity = Integer.parseInt(ask(scanner, "Capacity: ").trim());
+
+            ReservationManager.Room room = reservationManager.addRoom(name, capacity);
+            System.out.println("Room added: " + room);
+
+        } catch (NumberFormatException e) {
+            System.out.println("Invalid capacity.");
+        } catch (IllegalArgumentException e) {
+            System.out.println("Could not add room: " + e.getMessage());
+        }
+    }
+
+    private static void editRoom(Scanner scanner) {
+        try {
+            printRooms();
+            int id = Integer.parseInt(ask(scanner, "\nEnter room ID to edit: ").trim());
+
+            if (!reservationManager.roomExists(id)) {
+                System.out.println("Room " + id + " does not exist.");
+                return;
+            }
+
+            String name = ask(scanner, "New name (press Enter to keep): ").trim();
+            String capacityText = ask(scanner, "New capacity (press Enter to keep): ").trim();
+            Integer capacity = capacityText.isEmpty() ? null : Integer.valueOf(capacityText);
+
+            ReservationManager.Room room = reservationManager.editRoom(id, name, capacity);
+            System.out.println("Room updated: " + room);
+
+        } catch (NumberFormatException e) {
+            System.out.println("Invalid number.");
+        } catch (IllegalArgumentException e) {
+            System.out.println("Could not edit room: " + e.getMessage());
+        }
+    }
+
+    private static void removeRoom(Scanner scanner) {
+        try {
+            printRooms();
+            int id = Integer.parseInt(ask(scanner, "\nEnter room ID to remove: ").trim());
+
+            if (!reservationManager.roomExists(id)) {
+                System.out.println("Room " + id + " does not exist.");
+                return;
+            }
+
+            String confirm = ask(scanner,
+                    "Remove room " + id + "? Type yes to confirm: ").trim();
+            if (!confirm.equalsIgnoreCase("yes")) {
+                System.out.println("Removal cancelled.");
+                return;
+            }
+
+            reservationManager.removeRoom(id);
+            System.out.println("Room " + id + " removed.");
+
+        } catch (NumberFormatException e) {
+            System.out.println("Invalid room ID.");
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            System.out.println("Could not remove room: " + e.getMessage());
+        }
+    }
+
+    private static void viewAllReservations() {
+        List<ReservationManager.Reservation> all = reservationManager.getAllReservations();
+
+        if (all.isEmpty()) {
+            System.out.println("There are no reservations.");
+            return;
+        }
+
+        System.out.println("\nALL RESERVATIONS");
+        for (ReservationManager.Reservation reservation : all) {
+            System.out.println(reservation + " | " + reservation.studentEmail);
         }
     }
 
