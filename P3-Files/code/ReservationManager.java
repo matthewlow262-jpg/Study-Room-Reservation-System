@@ -63,8 +63,9 @@ public class ReservationManager {
             throw new IllegalArgumentException("Student email is required.");
         }
 
-        if (roomId < 1 || roomId > 6) {
-            throw new IllegalArgumentException("Room must be between 1 and 6.");
+        if (roomId < 1) {
+            throw new IllegalArgumentException(
+                    "Room ID must be positive.");
         }
 
         if (start == null || end == null || !start.isBefore(end)) {
@@ -135,6 +136,12 @@ public class ReservationManager {
         return result;
     }
 
+    // Returns reservations for all students.
+    // Used by manager reports and room removal protection.
+    public synchronized List<Reservation> getAllReservations() {
+        return new ArrayList<>(reservations);
+    }
+
     public synchronized boolean cancel(
             int reservationId, String studentEmail) {
 
@@ -168,9 +175,9 @@ public class ReservationManager {
     public synchronized boolean isRoomAvailable(
             int roomId, LocalDateTime start, LocalDateTime end) {
 
-        if (roomId < 1 || roomId > 6) {
+        if (roomId < 1) {
             throw new IllegalArgumentException(
-                    "Room must be between 1 and 6.");
+                    "Room ID must be positive.");
         }
 
         if (start == null || end == null || !start.isBefore(end)) {
@@ -217,8 +224,10 @@ public class ReservationManager {
                 int id = Integer.parseInt(parts[0]);
                 String email = parts[1];
                 int roomId = Integer.parseInt(parts[2]);
+
                 LocalDateTime start =
                         LocalDateTime.parse(parts[3]);
+
                 LocalDateTime end =
                         LocalDateTime.parse(parts[4]);
 

@@ -2,6 +2,7 @@
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Scanner;
 
@@ -19,9 +20,12 @@ public class Main {
     private static final String MANAGER_PASSWORD = "Password456";
 
     private static final ReservationManager reservationManager =
-        new ReservationManager(
-                java.nio.file.Path.of(
-                        "P3-Files", "code", "reservations.txt"));
+            new ReservationManager(
+                    Path.of("P3-Files", "code", "reservations.txt"));
+
+    private static final RoomManager roomManager =
+            new RoomManager(
+                    Path.of("P3-Files", "code", "rooms.txt"));
 
     private static final DateTimeFormatter DATE_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -56,8 +60,10 @@ public class Main {
                 studentMenu(scanner, user.email);
             } else {
                 System.out.println("\nLogin successful! Welcome, manager.");
-                showManagerMenu();
-                System.out.println("Manager functions are not connected yet.");
+                managerMenu(scanner);
+            }
+
+            if (!scanner.hasNextLine()) {
                 break;
             }
         }
@@ -130,6 +136,8 @@ public class Main {
         return " ".repeat(pad) + text;
     }
 
+    // ================= STUDENT =================
+
     private static void studentMenu(Scanner scanner, String email) {
         while (true) {
             showMenu("STUDENT MENU", new String[] {
@@ -179,11 +187,19 @@ public class Main {
             System.out.println("\nROOM AVAILABILITY");
             System.out.println("-------------------------");
 
-            for (int roomId = 1; roomId <= 6; roomId++) {
-                boolean available =
-                        reservationManager.isRoomAvailable(roomId, start, end);
+            List<RoomManager.Room> rooms = roomManager.getRooms();
 
-                System.out.println("Room " + roomId + ": "
+            if (rooms.isEmpty()) {
+                System.out.println("No rooms are currently available.");
+                return;
+            }
+
+            for (RoomManager.Room room : rooms) {
+                boolean available =
+                        reservationManager.isRoomAvailable(
+                                room.id, start, end);
+
+                System.out.println(room + " | "
                         + (available ? "AVAILABLE" : "RESERVED"));
             }
 
@@ -196,8 +212,20 @@ public class Main {
 
     private static void reserveRoom(Scanner scanner, String email) {
         try {
-            System.out.print("Enter room ID (1-6): ");
+            System.out.println("\nAVAILABLE ROOM INVENTORY");
+
+            for (RoomManager.Room room : roomManager.getRooms()) {
+                System.out.println(room);
+            }
+
+            System.out.print("Enter room ID: ");
             int roomId = Integer.parseInt(scanner.nextLine().trim());
+
+            if (roomManager.getRoom(roomId) == null) {
+                System.out.println(
+                        "Reservation failed: Room does not exist.");
+                return;
+            }
 
             System.out.print("Start (yyyy-MM-dd HH:mm): ");
             LocalDateTime start = LocalDateTime.parse(
@@ -249,16 +277,192 @@ public class Main {
 
         } catch (NumberFormatException e) {
             System.out.println("Invalid reservation ID.");
+        } catch (IllegalStateException e) {
+            System.out.println("Cancellation failed: " + e.getMessage());
         }
     }
 
-    private static void showManagerMenu() {
-        showMenu("MANAGER MENU", new String[] {
-            "Add a room",
-            "Edit a room",
-            "Remove a room",
-            "View all reservations",
-            "Usage reports"
-        });
+    // ================= MANAGER =================
+
+    private static void managerMenu(Scanner scanner) {
+        while (true) {
+            showMenu("MANAGER MENU", new String[] {
+                "Add a room",
+                "Edit a room",
+                "Remove a room",
+                "View all reservations",
+                "Usage reports"
+            });
+
+            System.out.print("Choose an option: ");
+            if (!scanner.hasNextLine()) return;
+
+            String choice = scanner.nextLine().trim();
+
+            try {
+                switch (choice) {
+                    case "1":
+                        addRoom(scanner);
+                        break;
+                    case "2":
+                        editRoom(scanner);
+                        break;
+                    case "3":
+                        removeRoom(scanner);
+                        break;
+                    case "4":
+                        viewAllReservations();
+                        break;
+                    case "5":
+                        usageReports();
+                        break;
+                    case "0":
+                        System.out.println("Logged out.");
+                        return;
+                    default:
+                        System.out.println("Invalid option. Try again.");
+                }
+            } catch (NumberFormatException e) {
+                System.out.println("Invalid number.");
+            } catch (IllegalArgumentException | IllegalStateException e) {
+                System.out.println("Operation failed: " + e.getMessage());
+            }
+        }
+    }
+
+    private static void addRoom(Scanner scanner) {
+        System.out.print("Room name: ");
+        String name = scanner.nextLine();
+
+        System.out.print("Capacity: ");
+        int capacity = Integer.parseInt(scanner.nextLine().trim());
+
+        RoomManager.Room room = roomManager.addRoom(name, capacity);
+
+        System.out.println("Room added successfully!");
+        System.out.println(room);
+    }
+
+    private static void editRoom(Scanner scanner) {
+        System.out.println("\nCURRENT ROOMS");
+
+        for (RoomManager.Room room : roomManager.getRooms()) {
+            System.out.println(room);
+        }
+
+        System.out.print("Room ID to edit: ");
+        int id = Integer.parseInt(scanner.nextLine().trim());
+
+        System.out.print("New room name: ");
+        String name = scanner.nextLine();
+
+        System.out.print("New capacity: ");
+        int capacity = Integer.parseInt(scanner.nextLine().trim());
+
+        if (roomManager.editRoom(id, name, capacity)) {
+            System.out.println("Room updated successfully.");
+        } else {
+            System.out.println("Room not found.");
+        }
+    }
+
+
+private static void removeRoom(Scanner scanner) {
+    System.out.println("\nCURRENT ROOMS");
+
+    for (RoomManager.Room room : roomManager.getRooms()) {
+        System.out.println(room);
+    }
+
+    System.out.print("Room ID to remove: ");
+    int id = Integer.parseInt(scanner.nextLine().trim());
+
+    if (roomManager.getRoom(id) == null) {
+        System.out.println("Room not found.");
+        return;
+    }
+
+    // Prevent removal if the room has active future reservations.
+    for (ReservationManager.Reservation reservation : allReservations()) {
+        if (reservation.roomId == id
+                && !reservation.cancelled
+                && reservation.end.isAfter(LocalDateTime.now())) {
+
+            System.out.println(
+                    "Cannot remove room: it has active reservations.");
+            return;
+        }
+    }
+
+    if (roomManager.removeRoom(id)) {
+        System.out.println("Room removed successfully.");
+    } else {
+        System.out.println("Room not found.");
+    }
+}
+
+
+
+    private static List<ReservationManager.Reservation> allReservations() {
+        List<ReservationManager.Reservation> all =
+                reservationManager.getAllReservations();
+
+        all.sort((a, b) -> Integer.compare(a.id, b.id));
+
+        return all;
+    }
+
+
+    private static void viewAllReservations() {
+        List<ReservationManager.Reservation> all = allReservations();
+
+        if (all.isEmpty()) {
+            System.out.println("No reservations found.");
+            return;
+        }
+
+        System.out.println("\nALL RESERVATIONS");
+
+        for (ReservationManager.Reservation reservation : all) {
+            System.out.println(
+                    reservation.studentEmail + " | " + reservation);
+        }
+    }
+
+    private static void usageReports() {
+        List<ReservationManager.Reservation> all = allReservations();
+
+        int active = 0;
+        int cancelled = 0;
+
+        for (ReservationManager.Reservation reservation : all) {
+            if (reservation.cancelled) {
+                cancelled++;
+            } else {
+                active++;
+            }
+        }
+
+        System.out.println("\nROOM USAGE REPORT");
+        System.out.println("-------------------------");
+        System.out.println("Total rooms: "
+                + roomManager.getRooms().size());
+        System.out.println("Total reservations: " + all.size());
+        System.out.println("Active reservations: " + active);
+        System.out.println("Cancelled reservations: " + cancelled);
+
+        for (RoomManager.Room room : roomManager.getRooms()) {
+            int count = 0;
+
+            for (ReservationManager.Reservation reservation : all) {
+                if (reservation.roomId == room.id
+                        && !reservation.cancelled) {
+                    count++;
+                }
+            }
+
+            System.out.println("Room " + room.id
+                    + " | Active bookings: " + count);
+        }
     }
 }

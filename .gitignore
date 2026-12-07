@@ -1,3 +1,7 @@
+
+# Compiled Java files
 *.class
 
+# Generated application data
 /P3-Files/code/reservations.txt
+/P3-Files/code/rooms.txt
