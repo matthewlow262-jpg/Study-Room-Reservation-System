@@ -19,7 +19,9 @@ public class Main {
     private static final String MANAGER_PASSWORD = "Password456";
 
     private static final ReservationManager reservationManager =
-            new ReservationManager();
+        new ReservationManager(
+                java.nio.file.Path.of(
+                        "P3-Files", "code", "reservations.txt"));
 
     private static final DateTimeFormatter DATE_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
