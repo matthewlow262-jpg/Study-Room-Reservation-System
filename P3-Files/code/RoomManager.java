@@ -54,8 +54,11 @@ public class RoomManager {
     }
 
     private void initializeDefaultRooms() {
-        for (int i = 1; i <= 6; i++) {
-            rooms.add(new Room(i, "Study Room " + i, 4));
+        for (int i = 1; i <= 3; i++) {
+            rooms.add(new Room(i, "A00" + i, 4));
+        }
+        for (int i = 4; i <= 6; i++) {
+            rooms.add(new Room(i, "B00" + i, 6));
         }
 
         nextId = 7;
