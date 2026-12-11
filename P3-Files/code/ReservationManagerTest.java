@@ -1,4 +1,3 @@
-
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -199,6 +198,110 @@ try {
     secondsRejected = true;
 }
 check("T15 seconds-based booking rejected", secondsRejected);
+
+        // T16: Reservation spanning two days (not ending at midnight) rejected
+        boolean multiDayRejected = false;
+        try {
+            manager.reserve("student@utdallas.edu", 6,
+                    start.withHour(23), start.plusDays(1).withHour(1));
+        } catch (IllegalArgumentException e) {
+            multiDayRejected = true;
+        }
+        check("T16 multi-day booking rejected", multiDayRejected);
+
+        // T17: Reservation ending at midnight allowed
+        ReservationManager.Reservation toMidnight =
+                manager.reserve("student@utdallas.edu", 6,
+                        start.withHour(23), start.plusDays(1).withHour(0));
+        check("T17 booking ending at midnight allowed", toMidnight != null);
+
+        // T18: Unknown room rejected
+        boolean unknownRoomRejected = false;
+        try {
+            manager.reserve("student@utdallas.edu", 99, start, end);
+        } catch (IllegalArgumentException e) {
+            unknownRoomRejected = true;
+        }
+        check("T18 unknown room rejected", unknownRoomRejected);
+
+        // T19: Add and edit room
+        ReservationManager roomManager = new ReservationManager();
+        ReservationManager.Room added = roomManager.addRoom("Quiet Room", 3);
+        roomManager.editRoom(added.id, "Silent Room", 5);
+        ReservationManager.Room edited = null;
+        for (ReservationManager.Room r : roomManager.getRooms()) {
+            if (r.id == added.id) edited = r;
+        }
+        check("T19 add and edit room",
+                added.id == 7 && edited != null
+                        && edited.name.equals("Silent Room") && edited.capacity == 5);
+
+        // T20: New room can be reserved
+        ReservationManager.Reservation newRoomBooking =
+                roomManager.reserve("student@utdallas.edu", added.id, start, end);
+        check("T20 new room reservable", newRoomBooking != null);
+
+        // T21: Cannot remove room with upcoming reservation; can after cancel
+        boolean removeBlocked = false;
+        try {
+            roomManager.removeRoom(added.id);
+        } catch (IllegalStateException e) {
+            removeBlocked = true;
+        }
+        roomManager.cancel(newRoomBooking.id, "student@utdallas.edu");
+        roomManager.removeRoom(added.id);
+        check("T21 room removal protected by bookings",
+                removeBlocked && !roomManager.roomExists(added.id));
+
+        // T22: Removed room id is not reused
+        check("T22 room ids not reused",
+                roomManager.addRoom("Another", 2).id == 8);
+
+        // T23: Persistence round trip
+        try {
+            java.nio.file.Path file = java.nio.file.Files.createTempFile("srrs-test", ".txt");
+            java.nio.file.Files.delete(file);
+
+            ReservationManager saved = new ReservationManager(file);
+            ReservationManager.Reservation keep =
+                    saved.reserve("student@utdallas.edu", 1, start, end);
+            ReservationManager.Reservation drop =
+                    saved.reserve("student2@utdallas.edu", 2, start, end);
+            ReservationManager.Reservation late =
+                    saved.reserve("student2@utdallas.edu", 3,
+                            start.withHour(23), start.plusDays(1).withHour(0));
+            saved.cancel(drop.id, "student2@utdallas.edu");
+            saved.addRoom("Lab", 12);
+
+            ReservationManager loaded = new ReservationManager(file);
+            boolean restored = loaded.getAllReservations().size() == 3
+                    && loaded.getReservations("student@utdallas.edu").get(0).id == keep.id
+                    && loaded.getReservations("student2@utdallas.edu").get(0).cancelled
+                    && loaded.getReservations("student2@utdallas.edu").get(1).end.equals(late.end)
+                    && loaded.getRooms().size() == 7;
+            check("T23 data persists across restart", restored);
+
+            // T24: Ids continue and conflicts still enforced after reload
+            boolean conflictAfterReload = false;
+            try {
+                loaded.reserve("student2@utdallas.edu", 1, start, end);
+            } catch (IllegalStateException e) {
+                conflictAfterReload = true;
+            }
+            ReservationManager.Reservation next =
+                    loaded.reserve("student2@utdallas.edu", 4, start, end);
+            check("T24 ids and conflicts after reload",
+                    conflictAfterReload && next.id == 4);
+
+            java.nio.file.Files.deleteIfExists(file);
+        } catch (java.io.IOException e) {
+            check("T23 data persists across restart", false);
+        }
+
+        // T25: Usage report counts
+        String report = manager.usageReport();
+        check("T25 usage report", report.contains("Total reservations")
+                && report.contains("Cancelled") && report.contains("student@utdallas.edu"));
 
         System.out.println();
         System.out.println("================================");
